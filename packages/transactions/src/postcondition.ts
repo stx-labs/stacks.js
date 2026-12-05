@@ -216,7 +216,7 @@ export function poxConditionByteToType(wireType: PoxConditionCode): PoxComparato
  *
  * const hex = postConditionToHex({
  *   type: 'stx-postcondition',
- *   address: 'ST00000000000000000002Q6VF78',
+ *   address: 'SP000000000000000000002Q6VF78',
  *   condition: 'eq',
  *   amount: '1000000000000000000',
  * });
