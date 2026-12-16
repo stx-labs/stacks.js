@@ -1,4 +1,5 @@
 import * as btc from '@scure/btc-signer';
+import { hash160 } from '@scure/btc-signer/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@stacks/common';
 import { Address } from '@stacks/transactions';
@@ -103,6 +104,26 @@ describe('buildUnlockScript', () => {
     const fromBytes = buildUnlockScript(TEST_PUBKEY);
     const fromHex = buildUnlockScript(TEST_PUBKEY_HEX);
     expect(bytesToHex(fromBytes)).toBe(bytesToHex(fromHex));
+  });
+
+  it('hashPublicKey: builds the P2PKH form DUP HASH160 <hash160(pubkey)> EQUALVERIFY CHECKSIG', () => {
+    const script = buildUnlockScript(TEST_PUBKEY, { hashPublicKey: true });
+
+    expect(bytesToHex(script)).toBe('76a9144124079b86d63a12d1bd4972401841506d2e514988ac');
+    expect(bytesToHex(script)).toBe(
+      bytesToHex(
+        btc.Script.encode(['DUP', 'HASH160', hash160(TEST_PUBKEY), 'EQUALVERIFY', 'CHECKSIG'])
+      )
+    );
+    expect(bytesToHex(buildUnlockScript(TEST_PUBKEY_HEX, { hashPublicKey: true }))).toBe(
+      bytesToHex(script)
+    );
+  });
+
+  it('hashPublicKey: validates the key like the default form', () => {
+    expect(() => buildUnlockScript(new Uint8Array(32), { hashPublicKey: true })).toThrow('33-byte');
+    const offCurve = hexToBytes(`02${'ff'.repeat(32)}`);
+    expect(() => buildUnlockScript(offCurve, { hashPublicKey: true })).toThrow('secp256k1');
   });
 
   it('rejects non-33-byte keys', () => {
@@ -450,6 +471,41 @@ describe('buildLockAddress', () => {
     expect(buildLockAddress({ ...baseOpts, network: 'devnet' })).toBe(
       'bcrt1qfkead9658jluffuf9jjle5yezkh4ma64aqm2gf9x3u2jgy2u9d4szv9uw7'
     );
+  });
+
+  it('hashPublicKey: freezes the golden P2WSH script + per-network address literals', () => {
+    const pkScript = buildLockScript(baseOpts);
+    const pkhOpts = {
+      ...baseOpts,
+      unlockBytes: buildUnlockScript(TEST_PUBKEY, { hashPublicKey: true }),
+    };
+    const pkhScript = buildLockScript(pkhOpts);
+
+    expect(bytesToHex(pkhScript)).toBe(
+      '630350f80cb16782012088a820ef6ec08b34e94a690ae76e59d1e2a7d3e686cc6764179951a74e949346d7d9698821020202020202020202020202020202020202020202020202020202020202020202ac686976a9144124079b86d63a12d1bd4972401841506d2e514988ac'
+    );
+    const prefix = bytesToHex(pkScript).slice(0, -bytesToHex(baseOpts.unlockBytes).length);
+    expect(bytesToHex(pkhScript)).toBe(prefix + bytesToHex(pkhOpts.unlockBytes));
+
+    expect(buildLockAddress({ ...pkhOpts, network: 'mainnet' })).toBe(
+      'bc1q2xlqf2gxj9w7zj2hh5cce0qg9f8umfdedvuurua72yejt303zs4swwnu5c'
+    );
+    expect(buildLockAddress({ ...pkhOpts, network: 'testnet' })).toBe(
+      'tb1q2xlqf2gxj9w7zj2hh5cce0qg9f8umfdedvuurua72yejt303zs4sex9nwh'
+    );
+    expect(buildLockAddress({ ...pkhOpts, network: 'devnet' })).toBe(
+      'bcrt1q2xlqf2gxj9w7zj2hh5cce0qg9f8umfdedvuurua72yejt303zs4s5l04md'
+    );
+    expect(
+      buildLockAddress({
+        stxAddress: TEST_STX_ADDRESS,
+        unlockHeight: 850_000,
+        publicKey: TEST_PUBKEY,
+        hashPublicKey: true,
+        earlyUnlockBytes: TEST_EARLY_UNLOCK,
+        network: 'mainnet',
+      })
+    ).toBe(buildLockAddress({ ...pkhOpts, network: 'mainnet' }));
   });
 
   it('is deterministic', () => {

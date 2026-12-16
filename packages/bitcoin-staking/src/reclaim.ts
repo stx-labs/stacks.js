@@ -1,6 +1,6 @@
 import * as btc from '@scure/btc-signer';
 // `signECDSA` is only exported from the `utils` subpath, not the package root.
-import { signECDSA } from '@scure/btc-signer/utils.js';
+import { hash160, signECDSA } from '@scure/btc-signer/utils.js';
 import { concatBytes, equals, hexToBytes, intToBigInt, privateKeyToBytes } from '@stacks/common';
 import type { IntegerType, PrivateKey } from '@stacks/common';
 import type { StacksNetwork, StacksNetworkName } from '@stacks/network';
@@ -50,6 +50,8 @@ const SCAFFOLD_PREFIX_LEN = 10;
  * then the staker's unlock subscript. Keys are read *within* each subscript —
  * cosigner keys from the early-unlock part, staker keys from the tail — so a
  * multi-key subscript is reported as such instead of shifting the assignment.
+ * A P2PKH-form staker subscript carries no key; its 20-byte hash is returned as
+ * `stakerPubHash`.
  *
  * Returns every key found per role; callers decide how many they support.
  *
@@ -57,6 +59,7 @@ const SCAFFOLD_PREFIX_LEN = 10;
  */
 function decodeLockScript(script: Uint8Array): {
   stakerPubs: Uint8Array[];
+  stakerPubHash?: Uint8Array;
   cosignerPubs: Uint8Array[];
   unlockHeight?: number;
 } {
@@ -97,9 +100,14 @@ function decodeLockScript(script: Uint8Array): {
         ? Number(btc.ScriptNum().decode(heightOp))
         : undefined;
 
+  const tail = ops.slice(endifIdx + 2);
+  // The hashed staker subscript has the same shape as a P2PKH output script.
+  const staker = btc.OutScript.decode(btc.Script.encode(tail));
+
   return {
     cosignerPubs: keysIn(ops.slice(SCAFFOLD_PREFIX_LEN, endifIdx)),
-    stakerPubs: keysIn(ops.slice(endifIdx + 2)),
+    stakerPubs: keysIn(tail),
+    stakerPubHash: staker.type === 'pkh' ? staker.hash : undefined,
     unlockHeight,
   };
 }
@@ -272,6 +280,10 @@ export type FinalizeReclaimOpts =
  *
  * - `early-exit`: `[ stakerSig, cosignerSig, preimage, <empty>, witnessScript ]`
  * - `locktime`:   `[ stakerSig, 0x01, witnessScript ]`
+ *
+ * For a P2PKH-form staker subscript (`buildUnlockScript` with `hashPublicKey`)
+ * the staker's public key follows its signature:
+ * `[ stakerSig, stakerPub, … ]`.
  */
 export function finalizeReclaim(opts: FinalizeReclaimOpts): { txHex: string; txid: string } {
   const { tx } = opts;
@@ -290,22 +302,27 @@ export function finalizeReclaim(opts: FinalizeReclaimOpts): { txHex: string; txi
  */
 function reclaimWitness(opts: FinalizeReclaimOpts, witnessScript: Uint8Array): Uint8Array[] {
   const sigs = opts.tx.getInput(0).partialSig ?? [];
-  const { stakerPubs, cosignerPubs } = decodeLockScript(witnessScript);
+  const { stakerPubs, stakerPubHash, cosignerPubs } = decodeLockScript(witnessScript);
 
   // Multi-key subscripts are legal bond templates (pox-5 treats these bytes as
   // opaque) that this witness assembly does not cover.
-  if (stakerPubs.length !== 1) {
+  if (!stakerPubHash && stakerPubs.length !== 1) {
     throw new Error(
       `finalizeReclaim: expected exactly one staker public key in the lockup script, found ${stakerPubs.length} — multi-key subscripts are not supported`
     );
   }
   const sigFor = (pub: Uint8Array) => sigs.find(([p]) => equals(p, pub))?.[1];
 
-  const stakerSig = sigFor(stakerPubs[0]);
-  if (!stakerSig) throw new Error('finalizeReclaim: missing staker signature (partialSig)');
+  const stakerEntry = stakerPubHash
+    ? sigs.find(([pub]) => equals(hash160(pub), stakerPubHash))
+    : sigs.find(([pub]) => equals(pub, stakerPubs[0]));
+  if (!stakerEntry) throw new Error('finalizeReclaim: missing staker signature (partialSig)');
+
+  const [stakerPub, stakerSig] = stakerEntry;
+  const stakerItems = stakerPubHash ? [stakerSig, stakerPub] : [stakerSig];
 
   // CLTV branch: [ stakerSig, 0x01 (-> OP_IF), witnessScript ]
-  if (opts.path === 'locktime') return [stakerSig, IF_SELECTOR, witnessScript];
+  if (opts.path === 'locktime') return [...stakerItems, IF_SELECTOR, witnessScript];
 
   // Early-exit branch: [ stakerSig, cosignerSig, preimage, <empty> (-> OP_ELSE), witnessScript ]
   if (cosignerPubs.length !== 1) {
@@ -316,5 +333,5 @@ function reclaimWitness(opts: FinalizeReclaimOpts, witnessScript: Uint8Array): U
   const cosignerSig = sigFor(cosignerPubs[0]);
   if (!cosignerSig) throw new Error('finalizeReclaim: missing cosigner signature (partialSig)');
   const preimage = computeRegisterPreimage(opts.stxAddress);
-  return [stakerSig, cosignerSig, preimage, ELSE_SELECTOR, witnessScript];
+  return [...stakerItems, cosignerSig, preimage, ELSE_SELECTOR, witnessScript];
 }

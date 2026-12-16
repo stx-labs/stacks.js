@@ -65,6 +65,17 @@ const GOLDEN_LOCK_SCRIPT =
 const GOLDEN_LOCK_OUTPUT = '0020b44af4b2338a31e256085ac92c3d79f620b244921586cae9230952b888574c5f';
 const GOLDEN_LOCK_ADDR_TESTNET = 'tb1qk390fv3n3gc7y4sgttyjc0te7csty3yjzkrv46frp9ft3zzhf30sl4wjxj';
 
+const HASHED_LOCKUP = {
+  ...LOCKUP,
+  unlockBytes: buildUnlockScript(STAKER_PUB, { hashPublicKey: true }),
+};
+const GOLDEN_HASHED_LOCK_SCRIPT =
+  '6303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac686976a914164247d6f2b425ac5771423ae6c80c754f7172b088ac';
+const GOLDEN_HASHED_LOCK_OUTPUT =
+  '00200ed3f9304bd24bfc49afb30bd18e4bda1136f3a50d3367d250bf6bb810bde04d';
+const GOLDEN_HASHED_LOCK_ADDR_TESTNET =
+  'tb1qpmfljvzt6f9lcjd0kv9arrjtmggndua9p5ek05jsha4msy9aupxs7pxxxh';
+
 // SIP-018 grant hash inputs — signer-manager fixed, authId fixed. CHAIN_ID is
 // baked into the hash, so replay pins the record-time value (see constants.ts).
 const GRANT_AUTH_ID = 1;
@@ -100,6 +111,23 @@ describe('lockup script bytes (script.ts buildLockScript)', () => {
     console.log('contract lockup script:', bytesToHex(onScript));
     expect(bytesToHex(onScript)).toBe(GOLDEN_LOCK_SCRIPT);
     expect(bytesToHex(onOutput)).toBe(GOLDEN_LOCK_OUTPUT);
+  });
+
+  test('hash form: matches the frozen golden script + output + address', () => {
+    expect(bytesToHex(buildLockScript(HASHED_LOCKUP))).toBe(GOLDEN_HASHED_LOCK_SCRIPT);
+    expect(bytesToHex(buildLockOutputScript(HASHED_LOCKUP))).toBe(GOLDEN_HASHED_LOCK_OUTPUT);
+    expect(scriptToAddress(buildLockScript(HASHED_LOCKUP), 'testnet')).toBe(
+      GOLDEN_HASHED_LOCK_ADDR_TESTNET
+    );
+    const prefix = GOLDEN_LOCK_SCRIPT.slice(0, -bytesToHex(LOCKUP.unlockBytes).length);
+    expect(GOLDEN_HASHED_LOCK_SCRIPT).toBe(prefix + bytesToHex(btc.p2pkh(STAKER_PUB).script));
+  });
+
+  test('LIVE: pox-5 construct-lockup-script mirrors the hash-form script byte-for-byte', async () => {
+    const onScript = await fetchConstructLockupScript({ ...HASHED_LOCKUP, network });
+    const onOutput = await fetchConstructLockupOutputScript({ ...HASHED_LOCKUP, network });
+    expect(bytesToHex(onScript)).toBe(GOLDEN_HASHED_LOCK_SCRIPT);
+    expect(bytesToHex(onOutput)).toBe(GOLDEN_HASHED_LOCK_OUTPUT);
   });
 });
 
