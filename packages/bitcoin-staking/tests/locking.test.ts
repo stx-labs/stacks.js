@@ -126,6 +126,10 @@ describe('buildUnlockScript', () => {
     expect(() => buildUnlockScript(offCurve, { hashPublicKey: true })).toThrow('secp256k1');
   });
 
+  it('works as an array map callback', () => {
+    expect([TEST_PUBKEY].map(buildUnlockScript)).toEqual([buildUnlockScript(TEST_PUBKEY)]);
+  });
+
   it('rejects non-33-byte keys', () => {
     expect(() => buildUnlockScript(new Uint8Array(32))).toThrow('33-byte');
     expect(() => buildUnlockScript(new Uint8Array(65))).toThrow('33-byte');
@@ -506,6 +510,13 @@ describe('buildLockAddress', () => {
         network: 'mainnet',
       })
     ).toBe(buildLockAddress({ ...pkhOpts, network: 'mainnet' }));
+  });
+
+  it('hashPublicKey: cannot be combined with unlockBytes', () => {
+    const opts = { ...baseOpts, publicKey: TEST_PUBKEY, hashPublicKey: true };
+    // @ts-expect-error `unlockBytes` would win and `hashPublicKey` would be ignored
+    const address = buildLockAddress({ ...opts, network: 'mainnet' });
+    expect(address).toBe(buildLockAddress({ ...baseOpts, network: 'mainnet' }));
   });
 
   it('is deterministic', () => {

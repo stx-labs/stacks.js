@@ -40,4 +40,9 @@ describe('@scure/btc-signer P2PKH', () => {
     ]);
     expect(() => btc.OutScript.decode(shortHash)).toThrow('wrong hash');
   });
+
+  it('OutScript.decode throws on some scripts that are not a known template', () => {
+    const custom = btc.Script.encode([PUBKEY, 'CHECKSIG', 1, 'NUMEQUAL']);
+    expect(() => btc.OutScript.decode(custom)).toThrow('tr_ms');
+  });
 });

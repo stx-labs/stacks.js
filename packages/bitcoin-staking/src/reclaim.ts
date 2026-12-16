@@ -103,12 +103,12 @@ function decodeLockScript(script: Uint8Array): {
 
   const tail = ops.slice(endifIdx + 2);
   // The hashed staker subscript has the same shape as a P2PKH output script.
-  const staker = btc.OutScript.decode(btc.Script.encode(tail));
+  const staker = tail.length === 5 ? btc.OutScript.decode(btc.Script.encode(tail)) : undefined;
 
   return {
     cosignerPubs: keysIn(ops.slice(SCAFFOLD_PREFIX_LEN, endifIdx)),
     stakerPubs: keysIn(tail),
-    stakerPubHash: staker.type === 'pkh' ? staker.hash : undefined,
+    stakerPubHash: staker?.type === 'pkh' ? staker.hash : undefined,
     unlockHeight,
   };
 }

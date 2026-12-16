@@ -221,6 +221,25 @@ describe('buildReclaim', () => {
       /multi-key subscripts are not supported/
     );
   });
+
+  it('finalizes a custom single-key subscript', () => {
+    const lockScript = buildLockScript({
+      stxAddress: STX_ADDRESS,
+      unlockHeight: UNLOCK_HEIGHT,
+      unlockBytes: btc.Script.encode([STAKER_PUB, 'CHECKSIG', 1, 'NUMEQUAL']),
+      earlyUnlockBytes: buildUnlockScript(COSIGNER_PUB),
+    });
+    const tx = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    tx.signIdx(STAKER_PRIV, 0);
+    finalizeReclaim({ path: 'locktime', tx });
+    expect(tx.getInput(0).finalScriptWitness).toHaveLength(3);
+  });
 });
 
 describe('computeReclaimSighash', () => {

@@ -27,12 +27,17 @@ import type { PoxInfo } from './types';
  * Users may provide custom `unlockBytes` instead, but validation helpers
  * in this package only support these two formats.
  */
+export function buildUnlockScript(publicKey: Uint8Array | string): Uint8Array;
 export function buildUnlockScript(
   publicKey: Uint8Array | string,
   opts: {
     /** @default false */
     hashPublicKey?: boolean;
-  } = {}
+  }
+): Uint8Array;
+export function buildUnlockScript(
+  publicKey: Uint8Array | string,
+  opts: { hashPublicKey?: boolean } = {}
 ): Uint8Array {
   const pubBytes = typeof publicKey === 'string' ? hexToBytes(publicKey) : publicKey;
 
@@ -408,6 +413,7 @@ export function buildLockAddress(opts: {
   stxAddress: string;
   unlockHeight: IntegerType;
   publicKey: Uint8Array | string;
+  unlockBytes?: never;
   /**
    * Commit to `hash160(publicKey)` instead of the key — see {@link buildUnlockScript}.
    * @default false
