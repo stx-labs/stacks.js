@@ -21,6 +21,7 @@ import {
   buildReclaim,
   buildUnlockScript,
   computeReclaimSighash,
+  computeRegisterPreimage,
   finalizeReclaim,
   signReclaim,
   type Utxo,
@@ -31,6 +32,7 @@ const STAKER_PRIV = hexToBytes('cb3df38053d132895220b9ce471f6b676db5b9bf0b4adefb
 const COSIGNER_PRIV = hexToBytes(
   '5b8303150239eceaba43892af7cdd1fa7fc26eda5182ebaaa568e3341d54a4d0'
 );
+const DECOY_PRIV = new Uint8Array(32).fill(9);
 const STAKER_PUB = secp256k1.getPublicKey(STAKER_PRIV, true);
 const COSIGNER_PUB = secp256k1.getPublicKey(COSIGNER_PRIV, true);
 
@@ -59,6 +61,15 @@ const GOLDEN_LOCKTIME_TXHEX =
   '02000000000101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000feffffff014871000000000000160014164247d6f2b425ac5771423ae6c80c754f7172b003483045022100fef6465ee021db8cd2a9686740601d0a057f951027b1faa6b701b53ccc47902e0220179a5c54b34e5b06f275a0035b24daf366f8e827f508542b3752ccc55c6c674a010101766303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac68692103797dd653040d344fd048c1ad05d4cbcb2178b30c6a0c4276994795f3e833da41accbf80c00';
 const GOLDEN_EARLYEXIT_TXHEX =
   '02000000000101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000ffffffff014871000000000000160014164247d6f2b425ac5771423ae6c80c754f7172b005483045022100bb5a00c9674e1119b49ed6c2540d0aabbe7da52665fa048c19bac17f97fbf8ec02207ef6bb17677467692d17e343b876802f5dea45635b7f4d15b9a4d9b8b342fad20147304402205121bbe7f241193a26c0dcfb82b70a3bd75673e333697230a478dda9921d6b4b022043eaa31d4f100d2d3070dcbb03189c3ee65d8ddf4778e372f512a099356eec900120aefd42d50dea2c02669802e0a460592b6437c1ba832c0bfb76183effdb60949e00766303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac68692103797dd653040d344fd048c1ad05d4cbcb2178b30c6a0c4276994795f3e833da41ac00000000';
+
+const LOCK_SCRIPT_PREFIX = bytesToHex(LOCK_SCRIPT.slice(0, -buildUnlockScript(STAKER_PUB).length));
+
+const GOLDEN_PKH_LOCK_SCRIPT =
+  '6303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac686976a914164247d6f2b425ac5771423ae6c80c754f7172b088ac';
+const GOLDEN_PKH_LOCKTIME_TXHEX =
+  '02000000000101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000feffffff014871000000000000160014164247d6f2b425ac5771423ae6c80c754f7172b0044730440220087f372efffd9c3f5a38215f0381cf35766180baa3ef1588730b50c2a620ec66022019770662c697a8a2e6c071031332e5abc51dcdbf1e8f1855e2167ebe5d2bb604012103797dd653040d344fd048c1ad05d4cbcb2178b30c6a0c4276994795f3e833da4101016c6303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac686976a914164247d6f2b425ac5771423ae6c80c754f7172b088accbf80c00';
+const GOLDEN_PKH_EARLYEXIT_TXHEX =
+  '02000000000101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000ffffffff014871000000000000160014164247d6f2b425ac5771423ae6c80c754f7172b006483045022100cb31932bbd6c5bc0c802ebcdf72ed3aadfcc9129e8a488ed057aaa13937ae06b0220701da11e6bb68b53d9c89f53898deb133973cb2c15a1b684fdc97cfeb37ef0a3012103797dd653040d344fd048c1ad05d4cbcb2178b30c6a0c4276994795f3e833da4147304402200f945fd04076d4c4decdfa12b08b16174d9f978389cd44ce88cc6ef98716223c0220781ebb9ae04fa90305d6e5b5c4f92b38535c9897b7e2def530f1eadd87f2a2400120aefd42d50dea2c02669802e0a460592b6437c1ba832c0bfb76183effdb60949e006c6303cbf80cb16782012088a82041dfc564373f06b57e724a29efeb4d19e7cf9a1f0a04a308908074b0deb8c8e98821022bb4b050afd84f0a7eedd02d4ea6ebe426bbb02744dfcca0b789a643eff6e78cac686976a914164247d6f2b425ac5771423ae6c80c754f7172b088ac00000000';
 
 describe('buildReclaim', () => {
   it('locktime: sets lockTime + sequence + P2WSH input', () => {
@@ -210,6 +221,25 @@ describe('buildReclaim', () => {
       /multi-key subscripts are not supported/
     );
   });
+
+  it('finalizes a custom single-key subscript', () => {
+    const lockScript = buildLockScript({
+      stxAddress: STX_ADDRESS,
+      unlockHeight: UNLOCK_HEIGHT,
+      unlockBytes: btc.Script.encode([STAKER_PUB, 'CHECKSIG', 1, 'NUMEQUAL']),
+      earlyUnlockBytes: buildUnlockScript(COSIGNER_PUB),
+    });
+    const tx = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    tx.signIdx(STAKER_PRIV, 0);
+    finalizeReclaim({ path: 'locktime', tx });
+    expect(tx.getInput(0).finalScriptWitness).toHaveLength(3);
+  });
 });
 
 describe('computeReclaimSighash', () => {
@@ -321,6 +351,126 @@ describe('signing variants are interchangeable', () => {
     const { txHex } = finalizeReclaim({ path: 'early-exit', tx, stxAddress: STX_ADDRESS });
     expect(txHex).toMatch(/^[0-9a-f]+$/);
     expect(tx.isFinal).toBe(true);
+  });
+});
+
+describe('hashed staker key (P2PKH-form unlock script)', () => {
+  const PKH_LOCK_SCRIPT = buildLockScript({
+    stxAddress: STX_ADDRESS,
+    unlockHeight: UNLOCK_HEIGHT,
+    unlockBytes: buildUnlockScript(STAKER_PUB, { hashPublicKey: true }),
+    earlyUnlockBytes: buildUnlockScript(COSIGNER_PUB),
+  });
+
+  it('lock script only swaps the pk staker subscript for the pkh one', () => {
+    expect(bytesToHex(PKH_LOCK_SCRIPT)).toBe(GOLDEN_PKH_LOCK_SCRIPT);
+    expect(bytesToHex(PKH_LOCK_SCRIPT)).toBe(
+      LOCK_SCRIPT_PREFIX + bytesToHex(btc.p2pkh(STAKER_PUB).script)
+    );
+    expect(bytesToHex(PKH_LOCK_SCRIPT)).not.toContain(bytesToHex(STAKER_PUB));
+  });
+
+  it('locktime: witness is [ stakerSig, stakerPub, 0x01, witnessScript ]', () => {
+    const a = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    const stakerSig = signReclaim(computeReclaimSighash(a), STAKER_PRIV);
+    a.updateInput(0, { partialSig: [[STAKER_PUB, stakerSig]] }, true);
+
+    const b = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    b.signIdx(STAKER_PRIV, 0);
+
+    const ra = finalizeReclaim({ path: 'locktime', tx: a });
+    const rb = finalizeReclaim({ path: 'locktime', tx: b });
+    expect(ra.txHex).toBe(rb.txHex);
+    expect(ra.txHex).toBe(GOLDEN_PKH_LOCKTIME_TXHEX);
+    expect(a.getInput(0).finalScriptWitness!.map(bytesToHex)).toEqual([
+      bytesToHex(stakerSig),
+      bytesToHex(STAKER_PUB),
+      '01',
+      bytesToHex(PKH_LOCK_SCRIPT),
+    ]);
+  });
+
+  it('early-exit: witness is [ stakerSig, stakerPub, cosignerSig, preimage, <empty>, witnessScript ]', () => {
+    const a = buildReclaim({
+      path: 'early-exit',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    const stakerSig = signReclaim(computeReclaimSighash(a), STAKER_PRIV);
+    const cosignerSig = signReclaim(computeReclaimSighash(a), COSIGNER_PRIV);
+    a.updateInput(0, { partialSig: [[COSIGNER_PUB, cosignerSig]] }, true);
+    a.updateInput(0, { partialSig: [[STAKER_PUB, stakerSig]] }, true);
+
+    const b = buildReclaim({
+      path: 'early-exit',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    b.signIdx(STAKER_PRIV, 0);
+    b.signIdx(COSIGNER_PRIV, 0);
+
+    const ra = finalizeReclaim({ path: 'early-exit', tx: a, stxAddress: STX_ADDRESS });
+    const rb = finalizeReclaim({ path: 'early-exit', tx: b, stxAddress: STX_ADDRESS });
+    expect(ra.txHex).toBe(rb.txHex);
+    expect(ra.txHex).toBe(GOLDEN_PKH_EARLYEXIT_TXHEX);
+    expect(a.getInput(0).finalScriptWitness!.map(bytesToHex)).toEqual([
+      bytesToHex(stakerSig),
+      bytesToHex(STAKER_PUB),
+      bytesToHex(cosignerSig),
+      bytesToHex(computeRegisterPreimage(STX_ADDRESS)),
+      '',
+      bytesToHex(PKH_LOCK_SCRIPT),
+    ]);
+  });
+
+  it('fails when no signature is from the hashed staker key', () => {
+    const tx = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    tx.updateInput(
+      0,
+      { partialSig: [[COSIGNER_PUB, signReclaim(computeReclaimSighash(tx), COSIGNER_PRIV)]] },
+      true
+    );
+    expect(() => finalizeReclaim({ path: 'locktime', tx })).toThrow(/missing staker signature/);
+  });
+
+  it('picks the staker signature among signatures from other keys', () => {
+    const tx = buildReclaim({
+      path: 'locktime',
+      utxo: UTXO,
+      lockScript: PKH_LOCK_SCRIPT,
+      network: NETWORK,
+      output: OUTPUT,
+    });
+    const sighash = computeReclaimSighash(tx);
+    const partialSig = [DECOY_PRIV, COSIGNER_PRIV, STAKER_PRIV].map(
+      priv =>
+        [secp256k1.getPublicKey(priv, true), signReclaim(sighash, priv)] as [Uint8Array, Uint8Array]
+    );
+    tx.updateInput(0, { partialSig }, true);
+
+    expect(finalizeReclaim({ path: 'locktime', tx }).txHex).toBe(GOLDEN_PKH_LOCKTIME_TXHEX);
   });
 });
 

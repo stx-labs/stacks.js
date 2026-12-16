@@ -19,10 +19,26 @@ import type { PoxInfo } from './types';
  * This is the simplest spend condition — a single signature from the given
  * public key. Compatible with any wallet including hardware wallets (Ledger).
  *
+ * With `hashPublicKey`, builds the P2PKH form instead:
+ * `OP_DUP OP_HASH160 <hash160(pubKey)> OP_EQUALVERIFY OP_CHECKSIG`. The lock
+ * script then commits to a hash of the key, and the key is only revealed in
+ * the witness when the BTC is spent. Use a key that has not appeared on-chain.
+ *
  * Users may provide custom `unlockBytes` instead, but validation helpers
- * in this package only support this default format.
+ * in this package only support these two formats.
  */
-export function buildUnlockScript(publicKey: Uint8Array | string): Uint8Array {
+export function buildUnlockScript(publicKey: Uint8Array | string): Uint8Array;
+export function buildUnlockScript(
+  publicKey: Uint8Array | string,
+  opts: {
+    /** @default false */
+    hashPublicKey?: boolean;
+  }
+): Uint8Array;
+export function buildUnlockScript(
+  publicKey: Uint8Array | string,
+  opts: { hashPublicKey?: boolean } = {}
+): Uint8Array {
   const pubBytes = typeof publicKey === 'string' ? hexToBytes(publicKey) : publicKey;
 
   if (pubBytes.length !== 33) {
@@ -41,6 +57,9 @@ export function buildUnlockScript(publicKey: Uint8Array | string): Uint8Array {
     throw new Error(`Public key is not a valid secp256k1 point: ${error}`);
   }
 
+  if (opts.hashPublicKey) {
+    return btc.p2pkh(pubBytes).script;
+  }
   return btc.Script.encode([pubBytes, 'CHECKSIG']);
 }
 
@@ -368,7 +387,7 @@ export function buildLockOutputScript(opts: {
  * Combines {@link buildLockScript} and P2WSH derivation into a single call.
  * Accepts either a pre-encoded `unlockBytes` tail or a compressed `publicKey`
  * (in which case {@link buildUnlockScript} is used to derive the
- * `<pubkey> OP_CHECKSIG` tail).
+ * `<pubkey> OP_CHECKSIG` tail, or its P2PKH form with `hashPublicKey`).
  *
  * @example
  * ```ts
@@ -385,6 +404,7 @@ export function buildLockAddress(opts: {
   stxAddress: string;
   unlockHeight: IntegerType;
   unlockBytes: Uint8Array | string;
+  hashPublicKey?: never;
   earlyUnlockBytes: Uint8Array | string;
   network: StacksNetworkName | StacksNetwork;
   validateEarlyUnlockBytes?: boolean;
@@ -393,6 +413,12 @@ export function buildLockAddress(opts: {
   stxAddress: string;
   unlockHeight: IntegerType;
   publicKey: Uint8Array | string;
+  unlockBytes?: never;
+  /**
+   * Commit to `hash160(publicKey)` instead of the key — see {@link buildUnlockScript}.
+   * @default false
+   */
+  hashPublicKey?: boolean;
   earlyUnlockBytes: Uint8Array | string;
   network: StacksNetworkName | StacksNetwork;
   validateEarlyUnlockBytes?: boolean;
@@ -402,12 +428,17 @@ export function buildLockAddress(opts: {
   unlockHeight: IntegerType;
   unlockBytes?: Uint8Array | string;
   publicKey?: Uint8Array | string;
+  /** @default false */
+  hashPublicKey?: boolean;
   earlyUnlockBytes: Uint8Array | string;
   network: StacksNetworkName | StacksNetwork;
   validateEarlyUnlockBytes?: boolean;
 }): string {
   const unlockBytes =
-    opts.unlockBytes ?? (opts.publicKey ? buildUnlockScript(opts.publicKey) : undefined);
+    opts.unlockBytes ??
+    (opts.publicKey
+      ? buildUnlockScript(opts.publicKey, { hashPublicKey: opts.hashPublicKey })
+      : undefined);
   if (!unlockBytes) {
     throw new Error('buildLockAddress: provide either `unlockBytes` or `publicKey`');
   }
@@ -489,6 +520,7 @@ export interface RegisterMetadata {
    * The staker-signature tail (`<pubkey> OP_CHECKSIG`). This *is* the encoded
    * unlock script — there is no separate "script vs bytes" representation; pass
    * it straight through as the `unlockBytes` of `register-for-bond`'s lockup.
+   * With `hashPublicKey`, the tail is the P2PKH form.
    */
   unlockBytes: Uint8Array;
   /** L1 unlock burn height (the `OP_CLTV` branch). */
@@ -530,6 +562,12 @@ export function buildRegisterMetadata(opts: {
   poxInfo: PoxInfo;
   /** Compressed (33-byte) public key the staker signs the unlock with. */
   bitcoinPublicKey: Uint8Array | string;
+  /**
+   * Commit to `hash160(bitcoinPublicKey)` instead of the key — see
+   * {@link buildUnlockScript}.
+   * @default false
+   */
+  hashPublicKey?: boolean;
   /** Stacks address of the staker (standard or contract address). */
   stxAddress: string;
   /** Per-bond early-unlock subscript, from `fetchBond(...)`. */
@@ -546,7 +584,9 @@ export function buildRegisterMetadata(opts: {
     bondIndex: opts.bondIndex,
     poxInfo: opts.poxInfo,
   });
-  const unlockBytes = buildUnlockScript(opts.bitcoinPublicKey);
+  const unlockBytes = buildUnlockScript(opts.bitcoinPublicKey, {
+    hashPublicKey: opts.hashPublicKey,
+  });
   const lockScript = buildLockScript({
     stxAddress: opts.stxAddress,
     unlockHeight,

@@ -76,6 +76,19 @@ describe('buildRegisterMetadata', () => {
     expect(meta.lockAddress).toBe(buildLockAddress({ ...lockupArgs, network: NETWORK }));
   });
 
+  it('hashPublicKey: derives the P2PKH unlock tail and the lock script built from it', () => {
+    const hashed = buildRegisterMetadata({ ...INPUT, hashPublicKey: true });
+    const hashedUnlockBytes = buildUnlockScript(TEST_PUBKEY_HEX, { hashPublicKey: true });
+
+    expect(bytesToHex(hashed.unlockBytes)).toBe(bytesToHex(hashedUnlockBytes));
+    expect(bytesToHex(hashed.lockScript)).toBe(
+      bytesToHex(buildLockScript({ ...lockupArgs, unlockBytes: hashedUnlockBytes }))
+    );
+    expect(bytesToHex(hashed.lockScript)).not.toContain(TEST_PUBKEY_HEX);
+    expect(hashed.lockAddress).not.toBe(meta.lockAddress);
+    expect(hashed.unlockHeight).toBe(meta.unlockHeight);
+  });
+
   it('accepts a public key as bytes or hex identically', () => {
     const fromBytes = buildRegisterMetadata({
       ...INPUT,
