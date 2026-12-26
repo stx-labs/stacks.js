@@ -550,6 +550,14 @@ describe('Clarity Types', () => {
       expect(serialized).toEqual('0c000000020362617a0906666f6f62617203');
     });
 
+    test('Tuple Vector with keys in byte order', () => {
+      const tuple = tupleCV({ a_b: intCV(1), a1: intCV(2), B: intCV(3) });
+      // Output of `(to-consensus-buff? { a_b: 1, a1: 2, B: 3 })`
+      expect(serializeCV(tuple)).toEqual(
+        '0c0000000301420000000000000000000000000000000003026131000000000000000000000000000000000203615f620000000000000000000000000000000001'
+      );
+    });
+
     test('Ascii String Vector', () => {
       const str = stringAsciiCV('hello world');
       const serialized = serializeCV(str);
