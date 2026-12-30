@@ -108,7 +108,8 @@ function serializeTupleCV(cv: TupleCV) {
   writeUInt32BE(length, Object.keys(cv.value).length, 0);
   bytesArray.push(length);
 
-  const lexicographicOrder = Object.keys(cv.value).sort((a, b) => a.localeCompare(b));
+  // Byte order (names are ASCII-only), must match the node
+  const lexicographicOrder = Object.keys(cv.value).sort();
 
   for (const key of lexicographicOrder) {
     const nameWithLength = createLPString(key);
